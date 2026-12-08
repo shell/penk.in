@@ -5,15 +5,23 @@ on:
   push:
     branches: [master]
 
-permissions:
-  contents: read
-  packages: write
+# Nothing by default; the job below asks for exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # used only on push; fork PRs get a read-only token regardless
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: docker/setup-buildx-action@v3
 
@@ -38,11 +46,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Trigger deploy in shell/infra
+      # Deploys are driven from shell/infra on Forgejo (pinned SHA + vps-deploy).
+      - name: Deploy hint
         if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ secrets.INFRA_DISPATCH_TOKEN }}
         run: |
-          gh api repos/shell/infra/dispatches \
-            -f event_type=deploy-penk-in \
-            -f "client_payload[sha]=${{ github.sha }}"
+          {
+            echo "### Published \`ghcr.io/shell/penk.in:${GITHUB_SHA}\`"
+            echo "To deploy: set this SHA as the pin in \`cloud/hostinger/srv1517572/penk-in/compose.yaml\` in infra, then run \`vps-deploy.yml -l srv1517572 -e service=penk-in\`."
+          } >> "$GITHUB_STEP_SUMMARY"
